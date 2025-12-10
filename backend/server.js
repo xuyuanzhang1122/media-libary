@@ -48,6 +48,62 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CATEGORIES_FILE = path.join(DATA_DIR, 'categories.json');
 const FEEDBACK_FILE = path.join(DATA_DIR, 'feedback.json');
 const NOVEL_SUMMARIES_FILE = path.join(DATA_DIR, 'novel_summaries.json');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+
+// 运行时配置（可通过API修改）
+let RUNTIME_CONFIG = {
+  grokApiKey: process.env.GROK_API_KEY || process.env.XAI_API_KEY || '',
+  grokApiBase: process.env.GROK_API_BASE || 'https://api.x.ai/v1/chat/completions',
+  grokModel: process.env.GROK_MODEL || 'grok-2-vision-1212',
+  novelSummaryModel: process.env.NOVEL_SUMMARY_MODEL || 'google/gemini-2.5-flash-lite',
+  contentRoot: process.env.CONTENT_ROOT || path.join('..', 'contents'),
+  novelRoot: process.env.NOVEL_ROOT || path.join('..', 'novel')
+};
+
+async function loadConfig() {
+  try {
+    const data = await fs.readFile(CONFIG_FILE, 'utf-8');
+    const saved = JSON.parse(data);
+    // 合并配置，环境变量优先级最高（如果已设置）
+    RUNTIME_CONFIG = {
+      grokApiKey: process.env.GROK_API_KEY || process.env.XAI_API_KEY || saved.grokApiKey || '',
+      grokApiBase: process.env.GROK_API_BASE || saved.grokApiBase || 'https://api.x.ai/v1/chat/completions',
+      grokModel: process.env.GROK_MODEL || saved.grokModel || 'grok-2-vision-1212',
+      novelSummaryModel: process.env.NOVEL_SUMMARY_MODEL || saved.novelSummaryModel || 'google/gemini-2.5-flash-lite',
+      contentRoot: process.env.CONTENT_ROOT || saved.contentRoot || path.join('..', 'contents'),
+      novelRoot: process.env.NOVEL_ROOT || saved.novelRoot || path.join('..', 'novel')
+    };
+    console.log('配置已加载');
+  } catch (err) {
+    console.log('使用默认配置（配置文件不存在或无效）');
+  }
+}
+
+async function saveConfig() {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  // 保存时不保存敏感的API Key到文件（除非用户明确设置）
+  const toSave = { ...RUNTIME_CONFIG };
+  await fs.writeFile(CONFIG_FILE, JSON.stringify(toSave, null, 2));
+}
+
+// 获取当前有效的API Key
+function getApiKey() {
+  return RUNTIME_CONFIG.grokApiKey || process.env.GROK_API_KEY || process.env.XAI_API_KEY || '';
+}
+
+// 获取当前有效的API Endpoint
+function getApiEndpoint() {
+  return RUNTIME_CONFIG.grokApiBase || process.env.GROK_API_BASE || 'https://api.x.ai/v1/chat/completions';
+}
+
+// 获取当前有效的模型
+function getModel() {
+  return RUNTIME_CONFIG.grokModel || process.env.GROK_MODEL || 'grok-2-vision-1212';
+}
+
+function getNovelSummaryModel() {
+  return RUNTIME_CONFIG.novelSummaryModel || process.env.NOVEL_SUMMARY_MODEL || 'google/gemini-2.5-flash-lite';
+}
 
 const allowedVideoExt = ['.mp4', '.mov', '.mkv', '.avi'];
 const allowedImageExt = ['.jpg', '.jpeg', '.png', '.webp'];
@@ -150,6 +206,7 @@ function saveSummaryToFeedback(videoId, summary) {
   };
 }
 // Initial load
+await loadConfig();
 await loadCategories();
 await loadFeedback();
 
@@ -173,6 +230,92 @@ function getDefaultCategory() {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'video-ai-backend' });
+});
+
+// --- 配置 API ---
+app.get('/api/config', (_req, res) => {
+  // 返回配置（API Key 只返回是否已设置，不返回实际值）
+  res.json({
+    grokApiKey: RUNTIME_CONFIG.grokApiKey ? '******' : '',
+    grokApiBase: RUNTIME_CONFIG.grokApiBase,
+    grokModel: RUNTIME_CONFIG.grokModel,
+    novelSummaryModel: RUNTIME_CONFIG.novelSummaryModel,
+    contentRoot: RUNTIME_CONFIG.contentRoot,
+    novelRoot: RUNTIME_CONFIG.novelRoot,
+    hasApiKey: !!getApiKey()
+  });
+});
+
+app.post('/api/config', async (req, res) => {
+  try {
+    const { grokApiKey, grokApiBase, grokModel, novelSummaryModel } = req.body || {};
+    
+    // 只更新提供的字段
+    if (grokApiKey !== undefined && grokApiKey !== '******') {
+      RUNTIME_CONFIG.grokApiKey = grokApiKey;
+    }
+    if (grokApiBase !== undefined) {
+      RUNTIME_CONFIG.grokApiBase = grokApiBase;
+    }
+    if (grokModel !== undefined) {
+      RUNTIME_CONFIG.grokModel = grokModel;
+    }
+    if (novelSummaryModel !== undefined) {
+      RUNTIME_CONFIG.novelSummaryModel = novelSummaryModel;
+    }
+    
+    await saveConfig();
+    
+    res.json({
+      ok: true,
+      config: {
+        grokApiKey: RUNTIME_CONFIG.grokApiKey ? '******' : '',
+        grokApiBase: RUNTIME_CONFIG.grokApiBase,
+        grokModel: RUNTIME_CONFIG.grokModel,
+        novelSummaryModel: RUNTIME_CONFIG.novelSummaryModel,
+        hasApiKey: !!getApiKey()
+      }
+    });
+  } catch (err) {
+    console.error('保存配置失败', err);
+    res.status(500).json({ error: 'save_config_failed', details: err.message });
+  }
+});
+
+// 测试 API 连接
+app.post('/api/config/test', async (req, res) => {
+  try {
+    const apiKey = getApiKey();
+    if (!apiKey) {
+      return res.json({ ok: false, error: '未配置 API Key' });
+    }
+    
+    const endpoint = getApiEndpoint();
+    const model = getModel();
+    
+    // 发送简单测试请求
+    const testResp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'Hello' }],
+        max_tokens: 5
+      })
+    });
+    
+    if (testResp.ok) {
+      res.json({ ok: true, message: 'API 连接成功' });
+    } else {
+      const errText = await testResp.text();
+      res.json({ ok: false, error: `API 错误 ${testResp.status}: ${errText.substring(0, 200)}` });
+    }
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
 });
 
 app.get('/api/videos', (req, res) => {
@@ -531,11 +674,11 @@ app.post('/api/novels/summarize', async (req, res) => {
 });
 
 async function generateNovelSummary(text) {
-  const apiKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+  const apiKey = getApiKey();
   if (!apiKey) return '未配置 API Key，无法生成简介';
 
   const body = {
-    model: 'google/gemini-2.5-flash-lite', // User specified model
+    model: getNovelSummaryModel(),
     messages: [
       {
         role: 'system',
@@ -549,7 +692,7 @@ async function generateNovelSummary(text) {
     temperature: 0.7
   };
 
-  const endpoint = process.env.GROK_API_BASE || 'https://open.cherryin.net/v1/chat/completions';
+  const endpoint = getApiEndpoint();
   
   const resp = await fetch(endpoint, {
     method: 'POST',
@@ -634,7 +777,7 @@ async function classifyScreenshot(imageInput, userPrompt) {
     throw new Error('No image provided for classification');
   }
   
-  const apiKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+  const apiKey = getApiKey();
   if (!apiKey) {
     return mockClassification(images[0]);
   }
@@ -644,7 +787,7 @@ async function classifyScreenshot(imageInput, userPrompt) {
   const feedbackExamples = getFeedbackExamples();
   
   const body = {
-    model: process.env.GROK_MODEL || 'x-ai/grok-4-fast-non-reasoning',
+    model: getModel(),
     messages: [
       {
         role: 'system',
@@ -678,8 +821,7 @@ async function classifyScreenshot(imageInput, userPrompt) {
     temperature: 0.1
   };
 
-  const endpoint =
-    process.env.GROK_API_BASE || 'https://open.cherryin.net/v1/chat/completions';
+  const endpoint = getApiEndpoint();
 
   const resp = await fetch(endpoint, {
     method: 'POST',
@@ -710,13 +852,13 @@ async function classifyScreenshot(imageInput, userPrompt) {
 }
 
 async function generateSummaryFromImage(imageUrl, fileName) {
-  const apiKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+  const apiKey = getApiKey();
   if (!apiKey) {
     return `示例模式：未配置 API Key，无法生成简介`;
   }
 
   const body = {
-    model: process.env.GROK_MODEL || 'x-ai/grok-4-fast-non-reasoning',
+    model: getModel(),
     messages: [
       {
         role: 'system',
@@ -746,7 +888,7 @@ async function generateSummaryFromImage(imageUrl, fileName) {
     temperature: 0.7
   };
 
-  const endpoint = process.env.GROK_API_BASE || 'https://open.cherryin.net/v1/chat/completions';
+  const endpoint = getApiEndpoint();
   const resp = await fetch(endpoint, {
     method: 'POST',
     headers: {

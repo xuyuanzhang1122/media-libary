@@ -152,7 +152,41 @@
         <button class="close-btn" onclick="closeModal('settingsModal')">&times;</button>
       </div>
 
+      <!-- API 配置区域 -->
       <div class="form-group">
+        <label>AI API 配置</label>
+        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
+          配置 AI 分类和摘要生成服务（支持 OpenAI 兼容接口）
+        </div>
+        
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 12px; color: var(--text-secondary);">API Key</label>
+          <input id="configApiKey" type="password" class="search-input" placeholder="输入 API Key（留空使用环境变量）" style="width: 100%;" />
+        </div>
+        
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 12px; color: var(--text-secondary);">API Endpoint</label>
+          <input id="configApiBase" class="search-input" placeholder="https://api.x.ai/v1/chat/completions" style="width: 100%;" />
+        </div>
+        
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 12px; color: var(--text-secondary);">视觉模型（用于分类/简介）</label>
+          <input id="configModel" class="search-input" placeholder="grok-2-vision-1212" style="width: 100%;" />
+        </div>
+        
+        <div style="margin-bottom: 12px;">
+          <label style="font-size: 12px; color: var(--text-secondary);">小说简介模型</label>
+          <input id="configNovelModel" class="search-input" placeholder="google/gemini-2.5-flash-lite" style="width: 100%;" />
+        </div>
+        
+        <div style="display: flex; gap: 8px; margin-top: 12px;">
+          <button id="saveConfigBtn" class="btn btn-primary">保存配置</button>
+          <button id="testConfigBtn" class="btn">测试连接</button>
+        </div>
+        <div id="configStatus" style="font-size: 12px; margin-top: 8px;"></div>
+      </div>
+
+      <div class="form-group" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--card-border);">
         <label>分类管理</label>
         <div style="display: flex; gap: 8px;">
           <input id="newCategoryInput" class="search-input" placeholder="输入新分类名称" style="flex: 1;" />

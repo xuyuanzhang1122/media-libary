@@ -1,4 +1,15 @@
-const API_BASE = 'http://localhost:4000/api';
+// 配置 - 支持从本地存储或相对路径获取API Base
+function getApiBase() {
+  const saved = localStorage.getItem('apiBase');
+  if (saved) return saved;
+  // 默认使用相对路径（适用于Docker部署）或本地开发
+  if (window.location.hostname === 'localhost' && window.location.port === '5173') {
+    return 'http://localhost:4000/api';
+  }
+  return '/api';
+}
+
+let API_BASE = getApiBase();
 
 // DOM Elements
 const videoGrid = document.getElementById('videoGrid');
@@ -43,6 +54,15 @@ const newCategoryInput = document.getElementById('newCategoryInput');
 const addCategoryBtn = document.getElementById('addCategoryBtn');
 const categoryList = document.getElementById('categoryList');
 
+// Config Elements
+const configApiKey = document.getElementById('configApiKey');
+const configApiBase = document.getElementById('configApiBase');
+const configModel = document.getElementById('configModel');
+const configNovelModel = document.getElementById('configNovelModel');
+const saveConfigBtn = document.getElementById('saveConfigBtn');
+const testConfigBtn = document.getElementById('testConfigBtn');
+const configStatus = document.getElementById('configStatus');
+
 let allCategories = [];
 let currentVideo = null;
 let currentRotation = 0;
@@ -55,6 +75,7 @@ init();
 
 async function init() {
   setupEventListeners();
+  await loadConfig();
   await fetchCategories();
   await loadVideos();
 }
@@ -70,9 +91,16 @@ function setupEventListeners() {
   refreshNovelsBtn.addEventListener('click', loadNovels);
   regenSummaryBtn.addEventListener('click', () => regenerateNovelSummary());
 
-  settingsBtn.addEventListener('click', () => openModal('settingsModal'));
+  settingsBtn.addEventListener('click', () => {
+    openModal('settingsModal');
+    loadConfig(); // 打开设置时刷新配置
+  });
   
   addCategoryBtn.addEventListener('click', addCategory);
+  
+  // Config buttons
+  if (saveConfigBtn) saveConfigBtn.addEventListener('click', saveConfig);
+  if (testConfigBtn) testConfigBtn.addEventListener('click', testConfig);
   
   // Fix thumbnails button
   const fixThumbnailsBtn = document.getElementById('fixThumbnailsBtn');
@@ -1044,5 +1072,89 @@ async function fixAllThumbnails() {
     statusEl.innerText = '请求失败: ' + err.message;
   } finally {
     btn.disabled = false;
+  }
+}
+
+// --- 配置管理 ---
+
+async function loadConfig() {
+  try {
+    const resp = await fetch(`${API_BASE}/config`);
+    if (!resp.ok) throw new Error('无法加载配置');
+    const data = await resp.json();
+    
+    if (configApiKey) configApiKey.value = data.grokApiKey || '';
+    if (configApiBase) configApiBase.value = data.grokApiBase || '';
+    if (configModel) configModel.value = data.grokModel || '';
+    if (configNovelModel) configNovelModel.value = data.novelSummaryModel || '';
+    
+    // 更新状态指示
+    if (configStatus) {
+      if (data.hasApiKey) {
+        configStatus.innerHTML = '<span style="color: var(--success);">✓ API Key 已配置</span>';
+      } else {
+        configStatus.innerHTML = '<span style="color: var(--text-secondary);">未配置 API Key，AI 功能不可用</span>';
+      }
+    }
+  } catch (err) {
+    console.warn('加载配置失败:', err);
+  }
+}
+
+async function saveConfig() {
+  if (!configStatus) return;
+  
+  const config = {
+    grokApiKey: configApiKey?.value || undefined,
+    grokApiBase: configApiBase?.value || undefined,
+    grokModel: configModel?.value || undefined,
+    novelSummaryModel: configNovelModel?.value || undefined
+  };
+  
+  // 移除空值
+  Object.keys(config).forEach(k => {
+    if (config[k] === undefined || config[k] === '') delete config[k];
+  });
+  
+  configStatus.innerHTML = '<span style="color: var(--text-secondary);">保存中...</span>';
+  
+  try {
+    const resp = await fetch(`${API_BASE}/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config)
+    });
+    
+    if (!resp.ok) throw new Error('保存失败');
+    
+    const data = await resp.json();
+    if (data.ok) {
+      configStatus.innerHTML = '<span style="color: var(--success);">✓ 配置已保存</span>';
+      // 刷新配置显示
+      setTimeout(() => loadConfig(), 1500);
+    } else {
+      throw new Error(data.error || '未知错误');
+    }
+  } catch (err) {
+    configStatus.innerHTML = `<span style="color: var(--danger);">保存失败: ${err.message}</span>`;
+  }
+}
+
+async function testConfig() {
+  if (!configStatus) return;
+  
+  configStatus.innerHTML = '<span style="color: var(--text-secondary);">测试连接中...</span>';
+  
+  try {
+    const resp = await fetch(`${API_BASE}/config/test`, { method: 'POST' });
+    const data = await resp.json();
+    
+    if (data.ok) {
+      configStatus.innerHTML = '<span style="color: var(--success);">✓ 连接成功！</span>';
+    } else {
+      configStatus.innerHTML = `<span style="color: var(--danger);">连接失败: ${data.error}</span>`;
+    }
+  } catch (err) {
+    configStatus.innerHTML = `<span style="color: var(--danger);">请求失败: ${err.message}</span>`;
   }
 }
