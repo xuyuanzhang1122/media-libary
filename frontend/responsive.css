@@ -1,0 +1,171 @@
+/* Mobile & Tablet Responsive Styles */
+
+/* Tablet (max-width: 1024px) */
+@media (max-width: 1024px) {
+  .video-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 16px;
+  }
+
+  .modal-content {
+    width: 95%;
+    max-height: 95vh;
+  }
+
+  .player-container {
+    min-height: 300px;
+  }
+}
+
+/* Mobile (max-width: 768px) */
+@media (max-width: 768px) {
+  /* Header */
+  header {
+    padding: 0 16px;
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 12px;
+  }
+
+  .logo {
+    font-size: 16px;
+  }
+
+  .header-controls {
+    width: 100%;
+    justify-content: space-between;
+    order: 3;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .nav-links {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Main Layout */
+  main {
+    padding: 16px;
+    gap: 16px;
+  }
+
+  /* Toolbar */
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .search-input,
+  .select-input {
+    width: 100%;
+  }
+
+  .toolbar .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Grid */
+  .video-grid {
+    grid-template-columns: repeat(2, 1fr); /* 2 columns on mobile */
+    gap: 12px;
+  }
+
+  .card-content {
+    padding: 12px;
+  }
+
+  .card-title {
+    font-size: 14px;
+  }
+
+  /* Modals */
+  .modal-overlay {
+    padding: 0;
+    align-items: flex-end; /* Bottom sheet style for some, or full screen */
+  }
+
+  .modal-content {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    border: none;
+  }
+
+  .modal-body {
+    flex-direction: column;
+  }
+
+  .player-container {
+    flex: 0 0 auto; /* Don't grow, size to content or fixed height */
+    height: 40vh; /* Fixed height for player on mobile */
+    min-height: auto;
+    border-right: none;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  
+  .player-container video,
+  .player-container img {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+  }
+
+  .modal-sidebar {
+    flex: 1;
+    max-height: none;
+    border-top: none;
+    padding: 16px;
+  }
+
+  /* Reader Modal */
+  .reader-content {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+  }
+
+  .reader-container {
+    flex-direction: column;
+  }
+
+  .reader-body {
+    padding: 20px;
+    font-size: 16px;
+  }
+
+  .reader-sidebar {
+    width: 100%;
+    height: 30vh; /* Bottom sheet for summary */
+    border-left: none;
+    border-top: 1px solid var(--card-border);
+    flex: 0 0 auto;
+  }
+
+  /* Settings Modal */
+  .settings-modal {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .settings-modal .form-group {
+    overflow-y: auto;
+  }
+}
+
+/* Small Mobile (max-width: 480px) */
+@media (max-width: 480px) {
+  .video-grid {
+    grid-template-columns: 1fr; /* 1 column on very small screens */
+  }
+}
