@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>媒体资源库</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+        <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+        <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
+      </svg>
+      媒体资源库
+    </div>
+    <div class="header-controls">
+      <nav class="nav-links" style="margin-right: 20px;">
+        <button id="navVideos" class="nav-btn active">视频库</button>
+        <button id="navNovels" class="nav-btn">小说库</button>
+      </nav>
+      <button id="settingsBtn" class="btn">设置</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <input id="search" class="search-input" placeholder="搜索视频..." />
+      <select id="category" class="select-input">
+        <option value="">全部分类</option>
+      </select>
+      <button id="refreshBtn" class="btn">刷新</button>
+      <button id="batchAiBtn" class="btn btn-primary">AI 重新分类</button>
+      
+      <!-- Novel Toolbar Items (Hidden by default) -->
+      <button id="refreshNovelsBtn" class="btn" style="display: none;">刷新小说</button>
+    </div>
+
+    <div id="videoGrid" class="video-grid">
+      <!-- Cards will be injected here -->
+    </div>
+    <div id="novelGrid" class="video-grid" style="display: none;">
+      <!-- Novel Cards will be injected here -->
+    </div>
+  </main>
+
+  <!-- Reader Modal -->
+  <div id="readerModal" class="modal-overlay">
+    <div class="modal-content reader-content">
+      <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid var(--card-border);">
+        <div class="modal-title" id="readerTitle">小说标题</div>
+        <button class="close-btn" onclick="closeModal('readerModal')">&times;</button>
+      </div>
+      <div class="reader-container">
+        <div id="readerBody" class="reader-body">
+          <!-- Content -->
+        </div>
+        <div class="reader-sidebar">
+          <div class="sidebar-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div class="sidebar-title" style="margin-bottom: 0;">AI 简介</div>
+            <button id="regenSummaryBtn" class="btn-icon" title="重新生成简介">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 4v6h-6"></path>
+                <path d="M1 20v-6h6"></path>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+            </button>
+          </div>
+          <div id="readerSummary" class="reader-summary">
+            正在生成简介...
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Video Preview & Edit Modal -->
+  <div id="previewModal" class="modal-overlay">
+    <div class="modal-content">
+      <div class="modal-body">
+        <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid var(--card-border);">
+          <div class="modal-title" id="modalTitle">视频标题</div>
+          <button class="close-btn" onclick="closeModal('previewModal')">&times;</button>
+        </div>
+        
+        <div style="display: flex; flex: 1; overflow: hidden;">
+          <div class="player-container" id="playerContainer">
+            <!-- Video/Image player -->
+          </div>
+          
+          <div class="modal-sidebar" style="width: 320px; overflow-y: auto;">
+            <div class="form-group">
+              <label>分类</label>
+              <select id="editCategory" class="select-input"></select>
+            </div>
+            
+            <div class="form-group">
+              <label>自定义封面</label>
+              <input type="file" id="thumbUpload" accept="image/*" style="display: none;" />
+              <button class="btn" onclick="document.getElementById('thumbUpload').click()">上传图片</button>
+            </div>
+
+            <div class="form-group">
+              <label>AI 智能分类</label>
+              <button id="reclassifyBtn" class="btn btn-primary">运行 AI 分析</button>
+              <div id="aiStatus" style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;"></div>
+            </div>
+
+            <div class="form-group">
+              <label>简介</label>
+              <div class="summary-actions">
+                <textarea id="summaryInput" class="summary-box" rows="3" placeholder="简介内容（可手动编辑）"></textarea>
+                <div class="summary-buttons">
+                  <button id="summarizeBtn" class="btn">一键总结</button>
+                  <button id="saveSummaryBtn" class="btn btn-primary">保存简介</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>分类反馈</label>
+              <button id="feedbackBtn" class="btn">提交反馈并锁定</button>
+              <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">提交后将记录你的分类，AI 不会再修改此视频。</div>
+            </div>
+
+            <div class="form-group">
+              <label>文件重命名</label>
+              <div style="display: flex; gap: 8px;">
+                <input id="renameInput" class="search-input" placeholder="输入新文件名" style="flex:1;" />
+                <button id="renameBtn" class="btn">重命名</button>
+              </div>
+              <div style="font-size: 12px; color: var(--text-secondary);">自动保留原扩展名</div>
+            </div>
+
+            <div style="margin-top: auto; font-size: 12px; color: var(--text-secondary);">
+              <div id="fileInfo"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-overlay">
+    <div class="settings-modal">
+      <div class="modal-header" style="margin-bottom: 24px;">
+        <div class="modal-title">设置</div>
+        <button class="close-btn" onclick="closeModal('settingsModal')">&times;</button>
+      </div>
+
+      <div class="form-group">
+        <label>分类管理</label>
+        <div style="display: flex; gap: 8px;">
+          <input id="newCategoryInput" class="search-input" placeholder="输入新分类名称" style="flex: 1;" />
+          <button id="addCategoryBtn" class="btn btn-primary">添加</button>
+        </div>
+        <div id="categoryList" class="category-list">
+          <!-- Categories -->
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--card-border);">
+        <label>缩略图修复</label>
+        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">如果缩略图显示为黑色，点击此按钮强制重新生成所有视频缩略图（包括已锁定的）</div>
+        <button id="fixThumbnailsBtn" class="btn btn-primary">修复所有缩略图</button>
+        <div id="fixThumbnailsStatus" style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
