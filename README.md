@@ -13,7 +13,24 @@
 
 ## 快速安装
 
-### 一键安装（推荐）
+### 🚀 一键远程安装（最简单）
+
+直接在终端执行以下命令，自动克隆并安装：
+
+```bash
+# 使用 curl
+curl -fsSL https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
+
+# 或使用 wget
+wget -qO- https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
+```
+
+自定义安装目录：
+```bash
+INSTALL_DIR=/opt/media-library curl -fsSL https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
+```
+
+### 本地安装（已下载项目）
 
 ```bash
 # 下载项目后执行
