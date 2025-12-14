@@ -1,15 +1,52 @@
-// 配置 - 支持从本地存储或相对路径获取API Base
-function getApiBase() {
+let API_BASE = '/api';
+
+// 自动探测后端地址，兼容局域网访问的开发模式
+async function resolveApiBase() {
   const saved = localStorage.getItem('apiBase');
-  if (saved) return saved;
-  // 默认使用相对路径（适用于Docker部署）或本地开发
-  if (window.location.hostname === 'localhost' && window.location.port === '5173') {
-    return 'http://localhost:4000/api';
+  const { protocol, hostname, port } = window.location;
+  const candidates = [];
+
+  if (saved) candidates.push(saved);
+
+  // Vite/本地开发端口：优先尝试同机 4000 端口，支持通过局域网 IP 访问
+  const devPorts = new Set(['5173', '4173']);
+  if (devPorts.has(port)) {
+    candidates.push(`${protocol}//${hostname || 'localhost'}:4000/api`);
   }
-  return '/api';
+
+  // 默认走反向代理（Docker/Nginx）
+  candidates.push('/api');
+
+  const tested = new Set();
+  for (const base of candidates) {
+    if (!base || tested.has(base)) continue;
+    tested.add(base);
+    if (await canReachApi(base)) {
+      if (base !== saved) {
+        localStorage.setItem('apiBase', base);
+      }
+      return base;
+    }
+  }
+
+  return saved || '/api';
 }
 
-let API_BASE = getApiBase();
+async function canReachApi(base) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const resp = await fetch(`${base}/health`, { cache: 'no-store', signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return false;
+    const contentType = resp.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return false;
+    const data = await resp.json().catch(() => null);
+    return !!(data && (data.ok || data.service));
+  } catch (_err) {
+    return false;
+  }
+}
 
 // DOM Elements
 const videoGrid = document.getElementById('videoGrid');
@@ -48,6 +85,7 @@ const summarizeBtn = document.getElementById('summarizeBtn');
 const saveSummaryBtn = document.getElementById('saveSummaryBtn');
 const renameInput = document.getElementById('renameInput');
 const renameBtn = document.getElementById('renameBtn');
+const fitModeBtn = document.getElementById('fitModeBtn');
 
 // Settings Modal Elements
 const newCategoryInput = document.getElementById('newCategoryInput');
@@ -63,6 +101,18 @@ const saveConfigBtn = document.getElementById('saveConfigBtn');
 const testConfigBtn = document.getElementById('testConfigBtn');
 const configStatus = document.getElementById('configStatus');
 
+// Upload Elements
+const uploadBtn = document.getElementById('uploadBtn');
+const uploadModal = document.getElementById('uploadModal');
+const uploadFileType = document.getElementById('uploadFileType');
+const uploadCategory = document.getElementById('uploadCategory');
+const uploadCategoryGroup = document.getElementById('uploadCategoryGroup');
+const uploadFileInput = document.getElementById('uploadFileInput');
+const uploadFileList = document.getElementById('uploadFileList');
+const startUploadBtn = document.getElementById('startUploadBtn');
+const pauseUploadBtn = document.getElementById('pauseUploadBtn');
+const cancelUploadBtn = document.getElementById('cancelUploadBtn');
+
 let allCategories = [];
 let currentVideo = null;
 let currentRotation = 0;
@@ -70,10 +120,38 @@ const hoverSummaryBubble = document.createElement('div');
 hoverSummaryBubble.className = 'hover-summary-bubble';
 document.body.appendChild(hoverSummaryBubble);
 
+function toggleFitMode() {
+  const video = document.getElementById('streamVideo');
+  if (!video) return;
+  
+  if (video.style.objectFit === 'cover') {
+    video.style.objectFit = 'contain';
+    fitModeBtn.textContent = '填充模式';
+  } else {
+    video.style.objectFit = 'cover';
+    fitModeBtn.textContent = '完整模式';
+  }
+}
+
+function toggleFitMode() {
+  const video = document.getElementById('streamVideo');
+  if (!video) return;
+  
+  if (video.style.objectFit === 'cover') {
+    video.style.objectFit = 'contain';
+    fitModeBtn.textContent = '填充模式';
+  } else {
+    video.style.objectFit = 'cover';
+    fitModeBtn.textContent = '完整模式';
+  }
+}
+
 // Init
 init();
 
 async function init() {
+  API_BASE = await resolveApiBase();
+  console.log('API base:', API_BASE);
   setupEventListeners();
   await loadConfig();
   await fetchCategories();
@@ -108,6 +186,14 @@ function setupEventListeners() {
     fixThumbnailsBtn.addEventListener('click', fixAllThumbnails);
   }
   
+  // Upload buttons
+  if (uploadBtn) uploadBtn.addEventListener('click', openUploadModal);
+  if (uploadFileType) uploadFileType.addEventListener('change', handleFileTypeChange);
+  if (uploadFileInput) uploadFileInput.addEventListener('change', handleFileSelection);
+  if (startUploadBtn) startUploadBtn.addEventListener('click', startUpload);
+  if (pauseUploadBtn) pauseUploadBtn.addEventListener('click', pauseUpload);
+  if (cancelUploadBtn) cancelUploadBtn.addEventListener('click', cancelUpload);
+  
   editCategory.addEventListener('change', updateVideoCategory);
   thumbUpload.addEventListener('change', uploadThumbnail);
   reclassifyBtn.addEventListener('click', runAiClassification);
@@ -115,7 +201,10 @@ function setupEventListeners() {
   renameBtn.addEventListener('click', renameFile);
   summarizeBtn.addEventListener('click', summarizeCurrentFrame);
   saveSummaryBtn.addEventListener('click', saveSummaryText);
+  if (fitModeBtn) fitModeBtn.addEventListener('click', toggleFitMode);
   
+  setupStreamProgress();
+
   // Close modals on outside click
   window.addEventListener('click', (e) => {
     if (e.target.classList.contains('modal-overlay')) {
@@ -150,7 +239,8 @@ async function loadVideos() {
   try {
     const resp = await fetch(`${API_BASE}/videos?${params.toString()}`);
     const data = await resp.json();
-    renderVideos(data.items || []);
+    const fixed = (data.items || []).map(normalizeMediaUrls);
+    renderVideos(fixed);
   } catch (err) {
     console.error(err);
     videoGrid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--danger);">加载失败，请检查后端服务。</div>';
@@ -654,6 +744,42 @@ window.deleteCategory = async function(name) {
 };
 
 // --- Utils ---
+function getBackendOrigin() {
+  try {
+    const url = new URL(API_BASE, window.location.href);
+    // 去掉末尾的 /api，得到后端根地址
+    url.pathname = url.pathname.replace(/\/api\/?$/, '/');
+    return url.origin;
+  } catch (_err) {
+    return window.location.origin;
+  }
+}
+
+function rewriteToBackend(url) {
+  if (!url) return url;
+  try {
+    const backendOrigin = getBackendOrigin();
+    const backend = new URL(backendOrigin);
+    const parsed = new URL(url, backendOrigin);
+    const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+    if (isLocalHost) {
+      parsed.protocol = backend.protocol;
+      parsed.hostname = backend.hostname;
+      parsed.port = backend.port;
+    }
+    return parsed.toString();
+  } catch (_err) {
+    return url;
+  }
+}
+
+function normalizeMediaUrls(item) {
+  if (!item || typeof item !== 'object') return item;
+  const patched = { ...item };
+  patched.thumbnail = rewriteToBackend(patched.thumbnail);
+  patched.path = rewriteToBackend(patched.path);
+  return patched;
+}
 
 function rotateCurrentVideo() {
   const video = playerContainer.querySelector('video.preview-main');
@@ -887,6 +1013,8 @@ function debounce(func, wait) {
 // --- Novel Logic ---
 
 function switchView(view) {
+  currentView = view; // 记录当前视图
+  
   if (view === 'videos') {
     navVideos.classList.add('active');
     navNovels.classList.remove('active');
@@ -1156,5 +1284,687 @@ async function testConfig() {
     }
   } catch (err) {
     configStatus.innerHTML = `<span style="color: var(--danger);">请求失败: ${err.message}</span>`;
+  }
+}
+
+// ==================== 文件上传功能 ====================
+
+// 上传状态管理
+const uploadQueue = [];
+let isUploading = false;
+let isPaused = false;
+let currentView = 'videos'; // 'videos' or 'novels'
+
+// 打开上传模态框
+function openUploadModal() {
+  // 根据当前视图自动设置文件类型
+  if (currentView === 'novels') {
+    uploadFileType.value = 'novel';
+  } else {
+    uploadFileType.value = 'video';
+  }
+  
+  // 填充分类选项
+  uploadCategory.innerHTML = '';
+  allCategories.forEach(cat => {
+    const option = document.createElement('option');
+    option.value = cat;
+    option.textContent = cat;
+    uploadCategory.appendChild(option);
+  });
+  
+  // 根据文件类型显示/隐藏分类选择
+  handleFileTypeChange();
+  
+  // 清空文件列表
+  uploadFileList.innerHTML = '';
+  uploadQueue.length = 0;
+  
+  // 重置按钮状态
+  startUploadBtn.disabled = true;
+  pauseUploadBtn.disabled = true;
+  cancelUploadBtn.disabled = true;
+  
+  openModal('uploadModal');
+}
+
+// 处理文件类型改变
+function handleFileTypeChange() {
+  const fileType = uploadFileType.value;
+  
+  // 小说类型不需要分类
+  if (fileType === 'novel') {
+    uploadCategoryGroup.style.display = 'none';
+  } else {
+    uploadCategoryGroup.style.display = 'block';
+  }
+  
+  // 更新文件输入框的accept属性
+  const acceptMap = {
+    video: '.mp4,.mov,.mkv,.avi,.webm',
+    image: '.jpg,.jpeg,.png,.webp,.gif',
+    novel: '.txt,.md,.rtf'
+  };
+  
+  if (uploadFileInput) {
+    uploadFileInput.accept = acceptMap[fileType] || '*/*';
+  }
+}
+
+// 文件选择处理
+function handleFileSelection(e) {
+  const files = Array.from(e.target.files);
+  
+  if (files.length === 0) {
+    startUploadBtn.disabled = true;
+    return;
+  }
+  
+  // 验证文件类型
+  const fileType = uploadFileType.value;
+  const validExtensions = {
+    video: ['.mp4', '.mov', '.mkv', '.avi', '.webm'],
+    image: ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
+    novel: ['.txt', '.md', '.rtf']
+  };
+  
+  const validExts = validExtensions[fileType] || [];
+  
+  files.forEach(file => {
+    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+    
+    if (!validExts.includes(ext)) {
+      alert(`文件 ${file.name} 的格式不支持 (${fileType})`);
+      return;
+    }
+    
+    // 添加到上传队列
+    const uploadItem = {
+      id: Date.now() + Math.random(),
+      file,
+      fileType,
+      category: uploadCategory.value,
+      status: 'pending', // pending, uploading, paused, completed, failed
+      progress: 0,
+      uploadId: null,
+      uploadedChunks: new Set()
+    };
+    
+    uploadQueue.push(uploadItem);
+    renderUploadItem(uploadItem);
+  });
+  
+  startUploadBtn.disabled = false;
+}
+
+// 渲染上传项目
+function renderUploadItem(item) {
+  const div = document.createElement('div');
+  div.className = 'upload-item';
+  div.id = `upload-item-${item.id}`;
+  div.innerHTML = `
+    <div class="upload-item-header">
+      <span class="upload-item-name">${item.file.name}</span>
+      <span class="upload-item-size">${formatFileSize(item.file.size)}</span>
+    </div>
+    <div class="upload-progress-bar">
+      <div class="upload-progress-fill" style="width: 0%"></div>
+    </div>
+    <div class="upload-item-footer">
+      <span class="upload-item-status">等待上传</span>
+      <span class="upload-item-percentage">0%</span>
+    </div>
+  `;
+  uploadFileList.appendChild(div);
+}
+
+// 更新上传项目状态
+function updateUploadItem(item) {
+  const div = document.getElementById(`upload-item-${item.id}`);
+  if (!div) return;
+  
+  const progressFill = div.querySelector('.upload-progress-fill');
+  const statusSpan = div.querySelector('.upload-item-status');
+  const percentageSpan = div.querySelector('.upload-item-percentage');
+  
+  progressFill.style.width = `${item.progress}%`;
+  percentageSpan.textContent = `${item.progress.toFixed(1)}%`;
+  
+  const statusTexts = {
+    pending: '等待上传',
+    uploading: '上传中...',
+    paused: '已暂停',
+    completed: '✓ 完成',
+    failed: '✗ 失败'
+  };
+  
+  statusSpan.textContent = statusTexts[item.status] || item.status;
+  
+  // 根据状态设置颜色
+  if (item.status === 'completed') {
+    progressFill.style.background = 'var(--success)';
+    statusSpan.style.color = 'var(--success)';
+  } else if (item.status === 'failed') {
+    progressFill.style.background = 'var(--danger)';
+    statusSpan.style.color = 'var(--danger)';
+  } else if (item.status === 'paused') {
+    statusSpan.style.color = 'var(--warning)';
+  }
+}
+
+// 开始上传
+async function startUpload() {
+  if (uploadQueue.length === 0) return;
+  
+  isUploading = true;
+  isPaused = false;
+  
+  startUploadBtn.disabled = true;
+  pauseUploadBtn.disabled = false;
+  cancelUploadBtn.disabled = false;
+  
+  // 并发上传（最多3个文件同时上传）
+  const concurrency = 3;
+  const promises = [];
+  
+  for (let i = 0; i < Math.min(concurrency, uploadQueue.length); i++) {
+    promises.push(uploadWorker());
+  }
+  
+  await Promise.all(promises);
+  
+  isUploading = false;
+  startUploadBtn.disabled = false;
+  pauseUploadBtn.disabled = true;
+  cancelUploadBtn.disabled = true;
+  
+  // 上传完成后刷新列表
+  const hasCompleted = uploadQueue.some(item => item.status === 'completed');
+  if (hasCompleted) {
+    setTimeout(() => {
+      // 根据上传的文件类型刷新对应的列表
+      const hasNovel = uploadQueue.some(item => item.fileType === 'novel' && item.status === 'completed');
+      const hasMedia = uploadQueue.some(item => (item.fileType === 'video' || item.fileType === 'image') && item.status === 'completed');
+      
+      if (hasMedia) {
+        loadVideos();
+      }
+      if (hasNovel) {
+        loadNovels();
+      }
+      
+      if (uploadQueue.every(item => item.status === 'completed')) {
+        alert('所有文件上传完成！');
+        closeModal('uploadModal');
+      }
+    }, 1000);
+  }
+}
+
+// 上传工作线程
+async function uploadWorker() {
+  while (isUploading) {
+    if (isPaused) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      continue;
+    }
+    
+    // 获取下一个待上传的项目
+    const item = uploadQueue.find(i => i.status === 'pending' || i.status === 'paused');
+    if (!item) break;
+    
+    item.status = 'uploading';
+    updateUploadItem(item);
+    
+    try {
+      await uploadFile(item);
+      item.status = 'completed';
+      item.progress = 100;
+    } catch (err) {
+      console.error('上传失败', err);
+      item.status = 'failed';
+    }
+    
+    updateUploadItem(item);
+  }
+}
+
+// 上传单个文件（分片上传）
+async function uploadFile(item) {
+  const CHUNK_SIZE = 1024 * 1024; // 1MB per chunk
+  const totalChunks = Math.ceil(item.file.size / CHUNK_SIZE);
+  
+  // 初始化上传
+  if (!item.uploadId) {
+    const initPayload = {
+      filename: item.file.name,
+      totalChunks,
+      fileType: item.fileType
+    };
+    
+    // 只有视频和图片需要分类
+    if (item.fileType !== 'novel') {
+      initPayload.category = item.category;
+    }
+    
+    const initResp = await fetch(`${API_BASE}/upload/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(initPayload)
+    });
+    
+    if (!initResp.ok) {
+      throw new Error('初始化上传失败');
+    }
+    
+    const initResult = await initResp.json();
+    item.uploadId = initResult.uploadId;
+  }
+  
+  // 上传分片（并发上传多个分片以提高速度）
+  const concurrentChunks = 3; // 每个文件并发上传3个分片
+  
+  for (let start = 0; start < totalChunks; start += concurrentChunks) {
+    if (isPaused || !isUploading) {
+      throw new Error('上传已暂停');
+    }
+    
+    const end = Math.min(start + concurrentChunks, totalChunks);
+    const chunkPromises = [];
+    
+    for (let i = start; i < end; i++) {
+      // 跳过已上传的分片
+      if (item.uploadedChunks.has(i)) continue;
+      
+      const chunkStart = i * CHUNK_SIZE;
+      const chunkEnd = Math.min(chunkStart + CHUNK_SIZE, item.file.size);
+      const chunk = item.file.slice(chunkStart, chunkEnd);
+      
+      chunkPromises.push(uploadChunk(item, i, chunk));
+    }
+    
+    await Promise.all(chunkPromises);
+    
+    // 更新进度
+    item.progress = (item.uploadedChunks.size / totalChunks) * 100;
+    updateUploadItem(item);
+  }
+  
+  // 完成上传（合并分片）
+  const completeResp = await fetch(`${API_BASE}/upload/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uploadId: item.uploadId })
+  });
+  
+  if (!completeResp.ok) {
+    throw new Error('完成上传失败');
+  }
+  
+  const completeData = await completeResp.json();
+  console.log('上传完成', completeData);
+}
+
+// 上传单个分片
+async function uploadChunk(item, chunkIndex, chunkBlob) {
+  const formData = new FormData();
+  formData.append('chunk', chunkBlob);
+  formData.append('uploadId', item.uploadId);
+  formData.append('chunkIndex', chunkIndex);
+  
+  const resp = await fetch(`${API_BASE}/upload/chunk`, {
+    method: 'POST',
+    body: formData
+  });
+  
+  if (!resp.ok) {
+    throw new Error(`分片 ${chunkIndex} 上传失败`);
+  }
+  
+  const data = await resp.json();
+  item.uploadedChunks.add(chunkIndex);
+  
+  return data;
+}
+
+// 暂停上传
+function pauseUpload() {
+  isPaused = true;
+  uploadQueue.forEach(item => {
+    if (item.status === 'uploading') {
+      item.status = 'paused';
+      updateUploadItem(item);
+    }
+  });
+  
+  pauseUploadBtn.disabled = true;
+  startUploadBtn.disabled = false;
+}
+
+// 取消上传
+async function cancelUpload() {
+  if (!confirm('确定要取消所有上传吗？')) return;
+  
+  isUploading = false;
+  isPaused = false;
+  
+  // 取消所有上传中的项目
+  for (const item of uploadQueue) {
+    if (item.uploadId && item.status !== 'completed') {
+      try {
+        await fetch(`${API_BASE}/upload/${item.uploadId}`, { method: 'DELETE' });
+      } catch (err) {
+        console.error('取消上传失败', err);
+      }
+    }
+  }
+  
+  uploadQueue.length = 0;
+  uploadFileList.innerHTML = '';
+  
+  startUploadBtn.disabled = true;
+  pauseUploadBtn.disabled = true;
+  cancelUploadBtn.disabled = true;
+  
+  closeModal('uploadModal');
+}
+
+// 格式化文件大小
+function formatFileSize(bytes) {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return (bytes / Math.pow(k, i)).toFixed(2) + ' ' + sizes[i];
+}
+
+function toggleFitMode() {
+  const video = document.getElementById('streamVideo');
+  if (!video) return;
+  
+  if (video.style.objectFit === 'cover') {
+    video.style.objectFit = 'contain';
+    fitModeBtn.textContent = '填充模式';
+  } else {
+    video.style.objectFit = 'cover';
+    fitModeBtn.textContent = '完整模式';
+  }
+}
+
+// --- Stream Mode ---
+
+async function enterStreamMode(startIndex = 0) {
+  if (!cachedVideos.length) {
+    await loadVideos();
+  }
+  
+  let list = (cachedVideos || []).filter(isVideoItem);
+  if (!list.length) {
+    alert('暂无视频可播放');
+    return;
+  }
+
+  // Randomize order but keep selected video first
+  const targetItem = cachedVideos[startIndex];
+  let newIndex = 0;
+
+  if (targetItem && isVideoItem(targetItem)) {
+    const others = list.filter(v => v.id !== targetItem.id);
+    // Shuffle others
+    for (let i = others.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [others[i], others[j]] = [others[j], others[i]];
+    }
+    list = [targetItem, ...others];
+    newIndex = 0;
+  } else {
+    // Just shuffle all
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    newIndex = 0;
+  }
+  
+  streamState.list = list;
+  streamState.index = newIndex;
+  
+  openStreamOverlay();
+  await playStreamAtIndex(streamState.index);
+}
+
+function openStreamOverlay() {
+  if (!videoStreamModal) return;
+  videoStreamModal.classList.add('active');
+  document.body.style.overflow = 'hidden';
+  streamState.isOpen = true;
+}
+
+function closeStreamMode() {
+  if (!videoStreamModal) return;
+  videoStreamModal.classList.remove('active');
+  document.body.style.overflow = '';
+  streamState.isOpen = false;
+  cancelStreamPress();
+  if (streamVideo) {
+    streamVideo.pause();
+    streamVideo.removeAttribute('src');
+    streamVideo.load();
+  }
+}
+
+async function playStreamAtIndex(idx) {
+  if (!streamVideo || !streamState.list.length) return;
+  const item = streamState.list[idx];
+  if (!item) return;
+  
+  streamIndex.textContent = `${idx + 1} / ${streamState.list.length}`;
+  streamCategory.textContent = item.category || '未分类';
+  streamTitle.textContent = item.title || '未命名';
+  streamSummary.textContent = item.summary || '暂无简介';
+  streamProgressFill.style.width = '0%';
+  streamVideoFrame?.classList.remove('paused');
+  
+  streamVideo.pause();
+  streamVideo.playbackRate = 1;
+  streamVideo.src = `${API_BASE}/stream/${item.id}`;
+  streamVideo.poster = item.thumbnail || '';
+  streamPlayPause.textContent = '暂停';
+  
+  try {
+    await streamVideo.play();
+  } catch (_err) {
+    // 自动播放失败时显示播放按钮
+    streamPlayPause.textContent = '播放';
+    streamVideoFrame?.classList.add('paused');
+  }
+}
+
+function updateStreamProgress() {
+  if (isDraggingProgress) return; // Don't update while dragging
+  if (!streamVideo || !streamVideo.duration) return;
+  const progress = (streamVideo.currentTime / streamVideo.duration) * 100;
+  streamProgressFill.style.width = `${progress}%`;
+}
+
+function toggleStreamPlay() {
+  if (!streamVideo) return;
+  if (streamVideo.paused) {
+    streamVideo.play().catch(() => {});
+    streamPlayPause.textContent = '暂停';
+    streamVideoFrame?.classList.remove('paused');
+  } else {
+    streamVideo.pause();
+    streamPlayPause.textContent = '播放';
+    streamVideoFrame?.classList.add('paused');
+  }
+}
+
+let fastForwardTimer = null;
+let fastForwardActive = false;
+
+function handleStreamPressStart(e) {
+  if (!streamState.isOpen || !streamVideo) return;
+  e.preventDefault();
+  cancelStreamPress();
+  fastForwardTimer = setTimeout(() => {
+    fastForwardActive = true;
+    streamVideo.playbackRate = 2.5;
+    streamVideo.classList.add('fast-forwarding');
+  }, 260);
+}
+
+let lastTapTime = 0;
+
+function handleStreamPressEnd() {
+  if (!streamState.isOpen || !streamVideo) return;
+  if (fastForwardActive) {
+    streamVideo.playbackRate = 1;
+    streamVideo.classList.remove('fast-forwarding');
+    fastForwardActive = false;
+  } else {
+    // Double tap detection
+    const now = Date.now();
+    if (now - lastTapTime < 300) {
+      toggleStreamPlay();
+      lastTapTime = 0;
+    } else {
+      lastTapTime = now;
+    }
+  }
+  clearTimeout(fastForwardTimer);
+  fastForwardTimer = null;
+}
+
+function cancelStreamPress() {
+  clearTimeout(fastForwardTimer);
+  fastForwardTimer = null;
+  if (fastForwardActive && streamVideo) {
+    streamVideo.playbackRate = 1;
+    streamVideo.classList.remove('fast-forwarding');
+    fastForwardActive = false;
+  }
+}
+
+function changeStreamVideo(step) {
+  if (!streamState.list.length) return;
+  streamState.index = (streamState.index + step + streamState.list.length) % streamState.list.length;
+  playStreamAtIndex(streamState.index);
+}
+
+let swipeStartY = null;
+let swipeCooldown = false;
+
+function handleStreamTouchStart(e) {
+  if (!streamState.isOpen) return;
+  swipeStartY = e.touches?.[0]?.clientY ?? null;
+}
+
+function handleStreamTouchEnd(e) {
+  if (!streamState.isOpen || swipeStartY === null || swipeCooldown) return;
+  const endY = e.changedTouches?.[0]?.clientY ?? swipeStartY;
+  const delta = endY - swipeStartY;
+  swipeStartY = null;
+  if (Math.abs(delta) < 60) return;
+  swipeCooldown = true;
+  changeStreamVideo(delta > 0 ? -1 : 1);
+  setTimeout(() => { swipeCooldown = false; }, 400);
+}
+
+function handleStreamSwipe(e) {
+  if (!streamState.isOpen || swipeStartY === null || swipeCooldown) return;
+  // Optional: add visual feedback during swipe
+}
+
+function handleStreamWheel(e) {
+  if (!streamState.isOpen) return;
+  if (Math.abs(e.deltaY) < 30 || swipeCooldown) return;
+  e.preventDefault();
+  swipeCooldown = true;
+  changeStreamVideo(e.deltaY > 0 ? 1 : -1);
+  setTimeout(() => { swipeCooldown = false; }, 400);
+}
+
+// --- Stream Progress Dragging ---
+let isDraggingProgress = false;
+
+function setupStreamProgress() {
+  const progressContainer = document.querySelector('.stream-progress');
+  if (!progressContainer) return;
+
+  const handleDrag = (e) => {
+    if (!streamVideo || !streamVideo.duration) return;
+    const rect = progressContainer.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const pos = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    streamVideo.currentTime = pos * streamVideo.duration;
+    updateStreamProgress();
+  };
+
+  progressContainer.addEventListener('mousedown', (e) => {
+    isDraggingProgress = true;
+    handleDrag(e);
+  });
+  
+  progressContainer.addEventListener('touchstart', (e) => {
+    isDraggingProgress = true;
+    handleDrag(e);
+  }, { passive: false });
+
+  window.addEventListener('mousemove', (e) => {
+    if (isDraggingProgress) {
+      e.preventDefault();
+      handleDrag(e);
+    }
+  });
+  
+  window.addEventListener('touchmove', (e) => {
+    if (isDraggingProgress) {
+      e.preventDefault();
+      handleDrag(e);
+    }
+  }, { passive: false });
+
+  window.addEventListener('mouseup', () => {
+    isDraggingProgress = false;
+  });
+  
+  window.addEventListener('touchend', () => {
+    isDraggingProgress = false;
+  });
+}
+
+// Call setupStreamProgress in init or when stream opens
+// Since elements exist in DOM, we can call it in init or setupEventListeners
+// But let's add it to setupEventListeners
+
+// Helper to check if item is video
+function isVideoItem(item) {
+  return (item.tags || []).includes('视频');
+}
+
+function toggleFitMode() {
+  const video = document.getElementById('streamVideo');
+  if (!video) return;
+  
+  if (video.style.objectFit === 'cover') {
+    video.style.objectFit = 'contain';
+    fitModeBtn.textContent = '填充模式';
+  } else {
+    video.style.objectFit = 'cover';
+    fitModeBtn.textContent = '完整模式';
+  }
+}
+
+function toggleFitMode() {
+  const video = document.getElementById('streamVideo');
+  if (!video) return;
+  
+  if (video.style.objectFit === 'cover') {
+    video.style.objectFit = 'contain';
+    fitModeBtn.textContent = '填充模式';
+  } else {
+    video.style.objectFit = 'cover';
+    fitModeBtn.textContent = '完整模式';
   }
 }

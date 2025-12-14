@@ -153,13 +153,105 @@
     width: 100%;
     height: 100%;
     max-width: none;
+    max-height: none;
     border-radius: 0;
     display: flex;
     flex-direction: column;
+    overflow-y: auto;
   }
   
   .settings-modal .form-group {
     overflow-y: auto;
+  }
+
+  /* Stream mode */
+  .stream-shell {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh; /* Dynamic viewport height for mobile */
+    border-radius: 0;
+  }
+  
+  .stream-body {
+    padding: 0;
+  }
+  
+  .stream-video-frame {
+    width: 100%;
+    border-radius: 0;
+  }
+  
+  .stream-header {
+    padding: 12px 14px;
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+  
+  .stream-close {
+    position: fixed !important; /* Fixed positioning for mobile */
+    top: max(10px, env(safe-area-inset-top));
+    right: 10px;
+    z-index: 9999 !important; /* Very high z-index */
+    opacity: 1 !important;
+    display: flex !important;
+    width: 40px !important;
+    height: 40px !important;
+    background: rgba(0, 0, 0, 0.6) !important;
+    border: 2px solid rgba(255,255,255,0.3) !important;
+  }
+  
+  .stream-controls {
+    position: fixed !important; /* Fixed positioning for mobile */
+    left: 12px;
+    right: 12px;
+    bottom: max(20px, env(safe-area-inset-bottom)) !important;
+    gap: 10px;
+    z-index: 9999 !important; /* Very high z-index */
+    display: flex !important;
+  }
+  
+  .stream-progress {
+    height: 12px !important; /* Thicker for touch */
+    display: block !important;
+    visibility: visible !important;
+  }
+  
+  .stream-meta {
+    bottom: max(80px, calc(env(safe-area-inset-bottom) + 80px));
+    left: 20px;
+    right: 20px;
+  }
+  
+  .stream-hints {
+    display: none;
+  }
+  
+  .stream-pill {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  
+  /* 确保视频流提示文字在移动端可见 */
+  .stream-title {
+    font-size: 16px;
+  }
+  
+  .stream-summary {
+    font-size: 13px;
+    max-width: 100%;
+  }
+  
+  /* 确保视频元素不遮挡控制栏 */
+  .stream-video {
+    max-height: calc(100vh - 120px) !important;
+    max-height: calc(100dvh - 120px) !important;
+  }
+  
+  /* 触摸设备优化 */
+  @supports (-webkit-touch-callout: none) {
+    .stream-close,
+    .stream-controls {
+      -webkit-tap-highlight-color: transparent;
+    }
   }
 }
 
@@ -167,5 +259,32 @@
 @media (max-width: 480px) {
   .video-grid {
     grid-template-columns: 1fr; /* 1 column on very small screens */
+  }
+  
+  /* 进一步优化小屏幕 */
+  .stream-close {
+    width: 44px !important;
+    height: 44px !important;
+    top: max(8px, env(safe-area-inset-top)) !important;
+    right: 8px !important;
+  }
+  
+  .stream-controls {
+    bottom: max(16px, env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* 调试样式 - 确保元素可见 */
+@media (max-width: 768px) {
+  .stream-overlay.active .stream-controls,
+  .stream-overlay.active .stream-close {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  
+  .stream-overlay.active .stream-progress {
+    display: block !important;
+    visibility: visible !important;
   }
 }

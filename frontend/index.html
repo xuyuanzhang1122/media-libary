@@ -34,7 +34,16 @@
         <option value="">全部分类</option>
       </select>
       <button id="refreshBtn" class="btn">刷新</button>
+      <button id="streamModeBtn" class="btn btn-primary">视频流模式</button>
       <button id="batchAiBtn" class="btn btn-primary">AI 重新分类</button>
+      <button id="uploadBtn" class="btn btn-success">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 4px;">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        上传文件
+      </button>
       
       <!-- Novel Toolbar Items (Hidden by default) -->
       <button id="refreshNovelsBtn" class="btn" style="display: none;">刷新小说</button>
@@ -51,7 +60,7 @@
   <!-- Reader Modal -->
   <div id="readerModal" class="modal-overlay">
     <div class="modal-content reader-content">
-      <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid var(--card-border);">
+      <div class="modal-header">
         <div class="modal-title" id="readerTitle">小说标题</div>
         <button class="close-btn" onclick="closeModal('readerModal')">&times;</button>
       </div>
@@ -82,7 +91,7 @@
   <div id="previewModal" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-body">
-        <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid var(--card-border);">
+        <div class="modal-header">
           <div class="modal-title" id="modalTitle">视频标题</div>
           <button class="close-btn" onclick="closeModal('previewModal')">&times;</button>
         </div>
@@ -148,10 +157,11 @@
   <!-- Settings Modal -->
   <div id="settingsModal" class="modal-overlay">
     <div class="settings-modal">
-      <div class="modal-header" style="margin-bottom: 24px;">
+      <div class="modal-header">
         <div class="modal-title">设置</div>
         <button class="close-btn" onclick="closeModal('settingsModal')">&times;</button>
       </div>
+      <div style="padding: 24px;">
 
       <!-- API 配置区域 -->
       <div class="form-group">
@@ -198,11 +208,102 @@
         </div>
       </div>
 
-      <div class="form-group" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--card-border);">
-        <label>缩略图修复</label>
-        <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">如果缩略图显示为黑色，点击此按钮强制重新生成所有视频缩略图（包括已锁定的）</div>
-        <button id="fixThumbnailsBtn" class="btn btn-primary">修复所有缩略图</button>
-        <div id="fixThumbnailsStatus" style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;"></div>
+        <div class="form-group" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--card-border);">
+          <label>缩略图修复</label>
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">如果缩略图显示为黑色，点击此按钮强制重新生成所有视频缩略图（包括已锁定的）</div>
+          <button id="fixThumbnailsBtn" class="btn btn-primary">修复所有缩略图</button>
+          <div id="fixThumbnailsStatus" style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upload Modal -->
+  <div id="uploadModal" class="modal-overlay">
+    <div class="modal-content" style="max-width: 600px;">
+      <div class="modal-header">
+        <div class="modal-title">上传文件</div>
+        <button class="close-btn" onclick="closeModal('uploadModal')">&times;</button>
+      </div>
+      <div class="modal-body" style="padding: 24px;">
+        <div class="form-group">
+          <label>文件类型</label>
+          <select id="uploadFileType" class="select-input">
+            <option value="video">视频</option>
+            <option value="image">图片</option>
+            <option value="novel">小说</option>
+          </select>
+        </div>
+        
+        <div class="form-group" id="uploadCategoryGroup">
+          <label>分类</label>
+          <select id="uploadCategory" class="select-input">
+            <!-- Categories will be populated -->
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>选择文件</label>
+          <input type="file" id="uploadFileInput" class="file-input" multiple accept="*/*" />
+          <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">
+            支持多文件上传。视频: mp4/mov/mkv/avi/webm, 图片: jpg/png/webp/gif, 小说: txt/md/rtf
+          </div>
+        </div>
+        
+        <div id="uploadFileList" class="upload-file-list">
+          <!-- Upload progress items will be added here -->
+        </div>
+        
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button id="startUploadBtn" class="btn btn-primary" disabled>开始上传</button>
+          <button id="pauseUploadBtn" class="btn" disabled>暂停</button>
+          <button id="cancelUploadBtn" class="btn" disabled>取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Video Stream Mode -->
+  <div id="videoStreamModal" class="stream-overlay">
+    <div class="stream-shell">
+      <div class="stream-header">
+        <div style="display: flex; gap: 8px;">
+          <div class="stream-pill">视频流</div>
+          <button id="fitModeBtn" class="stream-pill" style="cursor: pointer;">填充模式</button>
+        </div>
+        <div class="stream-hints">
+          <span>上/下滑切换</span>
+          <span>点击暂停/播放</span>
+          <span>长按快进</span>
+        </div>
+        <button id="closeStreamBtn" class="stream-close" aria-label="关闭">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="streamBody" class="stream-body">
+        <div class="stream-video-frame" id="streamVideoFrame">
+          <video id="streamVideo" class="stream-video" playsinline preload="metadata"></video>
+          <div class="stream-gradient top"></div>
+          <div class="stream-gradient bottom"></div>
+          <div class="stream-meta">
+            <div class="stream-title-row">
+              <div id="streamCategory" class="stream-badge">分类</div>
+              <div id="streamIndex" class="stream-index">1 / 1</div>
+            </div>
+            <div id="streamTitle" class="stream-title">标题</div>
+            <div id="streamSummary" class="stream-summary">简介</div>
+          </div>
+        </div>
+        <!-- Move controls outside video-frame for better mobile visibility -->
+        <div class="stream-controls">
+          <button id="streamPlayPause" class="pill-btn" style="display: none;">暂停</button>
+          <div id="streamProgressBar" class="stream-progress">
+            <div id="streamProgressFill" class="stream-progress-fill"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

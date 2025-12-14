@@ -392,12 +392,296 @@ main {
   opacity: 0.5;
 }
 
-.modal-body,
-.modal-header,
-.modal-sidebar,
-.player-container {
+/* Stream (TikTok style) */
+.stream-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.stream-overlay.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.stream-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 20% 20%, rgba(10, 132, 255, 0.15), transparent 45%),
+              radial-gradient(circle at 80% 50%, rgba(0, 255, 170, 0.14), transparent 45%),
+              radial-gradient(circle at 50% 90%, rgba(255, 255, 255, 0.08), transparent 38%);
+  filter: blur(40px);
+  opacity: 0.8;
+}
+
+.stream-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  overflow: hidden;
+  border: none;
+  background: #000;
+  box-shadow: none;
+}
+
+.stream-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  padding-top: max(16px, env(safe-area-inset-top)); /* Safe area */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20; /* Increased z-index */
+  background: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent);
+  pointer-events: none; /* Let clicks pass through header area */
+}
+
+.stream-header > * {
+  pointer-events: auto; /* Re-enable pointer events for children */
+}
+
+.stream-pill {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: var(--text-primary);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  backdrop-filter: blur(4px);
+}
+
+.stream-hints {
+  display: flex;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+}
+
+.stream-hints span {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255,255,255,0.1);
+  backdrop-filter: blur(4px);
+}
+
+.stream-close {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255,255,255,0.25);
+  color: var(--text-primary);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s;
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+}
+
+.stream-close:hover {
+  background: rgba(255,255,255,0.2);
+}
+
+.stream-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   position: relative;
   z-index: 1;
+  touch-action: pan-y; /* Allow vertical swipe */
+  height: 100%;
+  width: 100%;
+}
+
+.stream-video-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  border-radius: 0;
+  overflow: hidden;
+  border: none;
+  box-shadow: none;
+}
+
+.stream-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  -webkit-touch-callout: none;
+  user-select: none;
+  position: relative;
+  z-index: 1; /* Below controls */
+}
+
+.stream-video.paused::after,
+.stream-video-frame.paused::after {
+  content: '暂停';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  color: rgba(255,255,255,0.8);
+  background: rgba(0,0,0,0.28);
+  pointer-events: none;
+}
+
+.stream-video.fast-forwarding {
+  filter: saturate(1.2);
+}
+
+.stream-gradient {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 20%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.stream-gradient.top {
+  top: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.65), transparent);
+}
+
+.stream-gradient.bottom {
+  bottom: 0;
+  background: linear-gradient(0deg, rgba(0,0,0,0.8), transparent);
+}
+
+.stream-meta {
+  position: absolute;
+  bottom: 80px;
+  left: 20px;
+  right: 20px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stream-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stream-badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-primary);
+  font-size: 12px;
+  letter-spacing: 0.3px;
+}
+
+.stream-index {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.stream-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 6px 20px rgba(0,0,0,0.6);
+}
+
+.stream-summary {
+  font-size: 14px;
+  color: rgba(255,255,255,0.78);
+  line-height: 1.6;
+  max-width: 88%;
+  text-shadow: 0 4px 16px rgba(0,0,0,0.65);
+}
+
+.stream-controls {
+  position: fixed; /* Fixed to viewport */
+  bottom: 20px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 9999; /* Increased z-index */
+  padding-bottom: max(0px, env(safe-area-inset-bottom)); /* Safe area for mobile */
+  pointer-events: auto; /* Ensure clickable */
+}
+
+.stream-progress {
+  flex: 1;
+  height: 10px; /* Thicker for easier touch */
+  background: rgba(255,255,255,0.4);
+  border-radius: 999px;
+  overflow: visible; /* Allow touch area expansion */
+  box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+  cursor: pointer; /* Show pointer */
+  position: relative; /* For touch target expansion if needed */
+  min-width: 100px; /* Ensure minimum width */
+}
+
+/* Expand touch area */
+.stream-progress::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+
+.stream-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #00d4ff, #0a84ff, #8b5cf6);
+  transition: width 0.05s linear; /* Faster transition for dragging */
+  pointer-events: none; /* Let clicks pass to container */
+}
+
+.stream-close {
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255,255,255,0.3);
+  color: var(--text-primary);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999; /* Ensure visible */
+  flex-shrink: 0;
 }
 
 .modal-body {
@@ -455,25 +739,39 @@ main {
 .modal-header {
   display: flex;
   justify-content: space-between;
-  align-items: start;
+  align-items: center;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--card-border);
 }
 
 .modal-title {
   font-size: 20px;
   font-weight: 600;
+  flex: 1;
 }
 
 .close-btn {
   background: none;
   border: none;
   color: var(--text-secondary);
-  font-size: 24px;
+  font-size: 32px;
+  line-height: 1;
   cursor: pointer;
   padding: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  margin-left: 16px;
 }
 
 .close-btn:hover {
   color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .form-group {
@@ -496,6 +794,8 @@ main {
   border-radius: var(--radius-lg);
   padding: 24px;
   border: 1px solid var(--card-border);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
 }
 
 .summary-box {
@@ -866,3 +1166,119 @@ main {
 }
 
 /* Remove duplicate reader-summary styles if any */
+
+/* ==================== 文件上传样式 ==================== */
+
+.btn-success {
+  background: var(--success);
+  color: #000;
+}
+
+.btn-success:hover {
+  opacity: 0.85;
+}
+
+.file-input {
+  width: 100%;
+  padding: 10px;
+  background: var(--card-bg);
+  border: 2px dashed var(--card-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.file-input:hover {
+  border-color: var(--accent-color);
+  background: rgba(10, 132, 255, 0.05);
+}
+
+.upload-file-list {
+  margin-top: 16px;
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.upload-item {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.upload-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.upload-item-name {
+  font-size: 14px;
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.upload-item-size {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-left: 12px;
+}
+
+.upload-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.upload-progress-fill {
+  height: 100%;
+  background: var(--accent-color);
+  transition: width 0.3s ease;
+  border-radius: 3px;
+}
+
+.upload-item-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.upload-item-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.upload-item-percentage {
+  font-size: 12px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.upload-file-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.upload-file-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.upload-file-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
+.upload-file-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}

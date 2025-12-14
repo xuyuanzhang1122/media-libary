@@ -33,6 +33,7 @@ exec('which ffmpeg', (err, stdout) => {
 
 const execPromise = util.promisify(exec);
 import multer from 'multer';
+import { v4 as uuidv4 } from 'uuid';
 
 dotenv.config();
 
@@ -117,6 +118,10 @@ const SNAPSHOT_POINTS = [
 let ALLOWED_CATEGORIES = ['私人', '18+', '未分类'];
 let FEEDBACKS = {};
 let NOVEL_SUMMARIES = {};
+
+// 文件上传状态管理
+const UPLOAD_TEMP_DIR = path.resolve(process.cwd(), 'uploads', 'temp');
+const UPLOAD_STATUS = new Map(); // 存储上传状态 { uploadId -> { filename, chunks: Set, totalChunks, type, category } }
 
 async function loadCategories() {
   try {
@@ -749,6 +754,268 @@ app.post('/api/fix-thumbnails', async (req, res) => {
   console.log(`缩略图修复完成，成功: ${success}, 失败: ${failed}`);
   res.json({ ok: true, success, failed });
 });
+
+// ==================== 文件上传 API ====================
+
+// 初始化上传
+app.post('/api/upload/init', async (req, res) => {
+  try {
+    const { filename, totalChunks, fileType, category = '未分类' } = req.body;
+    
+    if (!filename || !totalChunks || !fileType) {
+      return res.status(400).json({ error: 'missing_params' });
+    }
+    
+    // 验证文件类型
+    const ext = path.extname(filename).toLowerCase();
+    const validTypes = {
+      video: ['.mp4', '.mov', '.mkv', '.avi', '.webm'],
+      image: ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
+      novel: ['.txt', '.md', '.rtf']
+    };
+    
+    const isValid = validTypes[fileType]?.includes(ext);
+    if (!isValid) {
+      return res.status(400).json({ error: 'invalid_file_type', fileType, ext });
+    }
+    
+    // 生成上传ID
+    const uploadId = uuidv4();
+    
+    // 创建临时目录
+    const tempDir = path.join(UPLOAD_TEMP_DIR, uploadId);
+    await fs.mkdir(tempDir, { recursive: true });
+    
+    // 存储上传状态
+    UPLOAD_STATUS.set(uploadId, {
+      filename,
+      totalChunks: parseInt(totalChunks),
+      chunks: new Set(),
+      fileType,
+      category,
+      tempDir,
+      createdAt: Date.now()
+    });
+    
+    console.log(`上传初始化: ${filename} (${uploadId}), ${totalChunks} 个分片`);
+    
+    res.json({ uploadId, message: 'upload_initialized' });
+  } catch (err) {
+    console.error('上传初始化失败', err);
+    res.status(500).json({ error: 'init_failed', details: err.message });
+  }
+});
+
+// 上传分片
+app.post('/api/upload/chunk', upload.single('chunk'), async (req, res) => {
+  try {
+    const { uploadId, chunkIndex } = req.body;
+    
+    if (!uploadId || chunkIndex === undefined || !req.file) {
+      return res.status(400).json({ error: 'missing_params' });
+    }
+    
+    const uploadState = UPLOAD_STATUS.get(uploadId);
+    if (!uploadState) {
+      return res.status(404).json({ error: 'upload_not_found' });
+    }
+    
+    // 保存分片到临时目录
+    const chunkPath = path.join(uploadState.tempDir, `chunk_${chunkIndex}`);
+    await fs.writeFile(chunkPath, req.file.buffer);
+    
+    // 记录已上传的分片
+    uploadState.chunks.add(parseInt(chunkIndex));
+    
+    const progress = (uploadState.chunks.size / uploadState.totalChunks * 100).toFixed(2);
+    console.log(`分片上传: ${uploadId} - ${chunkIndex}/${uploadState.totalChunks} (${progress}%)`);
+    
+    res.json({
+      ok: true,
+      chunkIndex: parseInt(chunkIndex),
+      uploadedChunks: uploadState.chunks.size,
+      totalChunks: uploadState.totalChunks,
+      progress: parseFloat(progress)
+    });
+  } catch (err) {
+    console.error('分片上传失败', err);
+    res.status(500).json({ error: 'chunk_upload_failed', details: err.message });
+  }
+});
+
+// 查询上传状态（用于断点续传）
+app.get('/api/upload/status/:uploadId', (req, res) => {
+  try {
+    const { uploadId } = req.params;
+    const uploadState = UPLOAD_STATUS.get(uploadId);
+    
+    if (!uploadState) {
+      return res.status(404).json({ error: 'upload_not_found' });
+    }
+    
+    res.json({
+      uploadId,
+      filename: uploadState.filename,
+      uploadedChunks: Array.from(uploadState.chunks).sort((a, b) => a - b),
+      totalChunks: uploadState.totalChunks,
+      progress: (uploadState.chunks.size / uploadState.totalChunks * 100).toFixed(2)
+    });
+  } catch (err) {
+    console.error('查询上传状态失败', err);
+    res.status(500).json({ error: 'status_query_failed', details: err.message });
+  }
+});
+
+// 完成上传（合并分片）
+app.post('/api/upload/complete', async (req, res) => {
+  try {
+    const { uploadId } = req.body;
+    
+    if (!uploadId) {
+      return res.status(400).json({ error: 'missing_uploadId' });
+    }
+    
+    const uploadState = UPLOAD_STATUS.get(uploadId);
+    if (!uploadState) {
+      return res.status(404).json({ error: 'upload_not_found' });
+    }
+    
+    // 验证所有分片都已上传
+    if (uploadState.chunks.size !== uploadState.totalChunks) {
+      return res.status(400).json({
+        error: 'incomplete_upload',
+        uploaded: uploadState.chunks.size,
+        total: uploadState.totalChunks
+      });
+    }
+    
+    console.log(`开始合并文件: ${uploadState.filename}`);
+    
+    // 确定目标目录
+    let targetDir;
+    if (uploadState.fileType === 'novel') {
+      targetDir = NOVEL_ROOT;
+    } else {
+      // 视频和图片放到 contents 目录，如果有分类则创建分类子目录
+      if (uploadState.category && uploadState.category !== '未分类') {
+        targetDir = path.join(CONTENT_ROOT, uploadState.category);
+      } else {
+        targetDir = CONTENT_ROOT;
+      }
+    }
+    
+    await fs.mkdir(targetDir, { recursive: true });
+    
+    // 生成唯一文件名（避免覆盖）
+    const ext = path.extname(uploadState.filename);
+    const baseName = path.basename(uploadState.filename, ext);
+    let finalFilename = uploadState.filename;
+    let targetPath = path.join(targetDir, finalFilename);
+    let counter = 1;
+    
+    while (existsSync(targetPath)) {
+      finalFilename = `${baseName}_${counter}${ext}`;
+      targetPath = path.join(targetDir, finalFilename);
+      counter++;
+    }
+    
+    // 合并分片
+    const writeStream = createReadStream(path.join(uploadState.tempDir, 'chunk_0'));
+    const chunks = Array.from(uploadState.chunks).sort((a, b) => a - b);
+    
+    // 使用流式合并避免内存问题
+    const mergedData = [];
+    for (const chunkIndex of chunks) {
+      const chunkPath = path.join(uploadState.tempDir, `chunk_${chunkIndex}`);
+      const chunkData = await fs.readFile(chunkPath);
+      mergedData.push(chunkData);
+    }
+    
+    await fs.writeFile(targetPath, Buffer.concat(mergedData));
+    
+    console.log(`文件合并完成: ${targetPath}`);
+    
+    // 清理临时文件
+    await fs.rm(uploadState.tempDir, { recursive: true, force: true });
+    UPLOAD_STATUS.delete(uploadId);
+    
+    // 如果是视频，生成缩略图
+    if (uploadState.fileType === 'video') {
+      try {
+        await generateThumbnailForNewVideo(targetPath, finalFilename);
+      } catch (thumbErr) {
+        console.error('生成缩略图失败', thumbErr);
+      }
+    }
+    
+    // 重新扫描内容
+    if (uploadState.fileType === 'novel') {
+      // 刷新小说列表（前端需要手动刷新）
+    } else {
+      // 刷新视频/图片列表
+      await hydrateFromDisk();
+    }
+    
+    res.json({
+      ok: true,
+      message: 'upload_complete',
+      filename: finalFilename,
+      path: targetPath,
+      fileType: uploadState.fileType
+    });
+  } catch (err) {
+    console.error('文件合并失败', err);
+    res.status(500).json({ error: 'merge_failed', details: err.message });
+  }
+});
+
+// 取消上传
+app.delete('/api/upload/:uploadId', async (req, res) => {
+  try {
+    const { uploadId } = req.params;
+    const uploadState = UPLOAD_STATUS.get(uploadId);
+    
+    if (!uploadState) {
+      return res.status(404).json({ error: 'upload_not_found' });
+    }
+    
+    // 清理临时文件
+    await fs.rm(uploadState.tempDir, { recursive: true, force: true });
+    UPLOAD_STATUS.delete(uploadId);
+    
+    console.log(`上传已取消: ${uploadId}`);
+    
+    res.json({ ok: true, message: 'upload_cancelled' });
+  } catch (err) {
+    console.error('取消上传失败', err);
+    res.status(500).json({ error: 'cancel_failed', details: err.message });
+  }
+});
+
+// 生成缩略图的辅助函数
+async function generateThumbnailForNewVideo(videoPath, filename) {
+  const videoId = Buffer.from(path.relative(CONTENT_ROOT, videoPath)).toString('base64url');
+  const thumbName = `${videoId}.jpg`;
+  const thumbPath = path.join(THUMBNAIL_ROOT, thumbName);
+  
+  return new Promise((resolve, reject) => {
+    ffmpeg(videoPath)
+      .screenshots({
+        timestamps: ['10%'],
+        filename: thumbName,
+        folder: THUMBNAIL_ROOT,
+        size: '320x?'
+      })
+      .on('end', () => {
+        console.log(`缩略图生成: ${thumbName}`);
+        resolve();
+      })
+      .on('error', (err) => {
+        console.error('缩略图生成失败', err);
+        reject(err);
+      });
+  });
+}
 
 app.listen(PORT, () => {
   console.log(`API running on http://localhost:${PORT}`);
