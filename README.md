@@ -13,36 +13,14 @@
 
 ## 快速安装
 
-### 🚀 一键远程安装（最简单）
+### �️ Windows 桌面版 (推荐)
 
-直接在终端执行以下命令，自动克隆并安装：
+1. 前往 [Releases 页面](https://github.com/xuyuanzhang1122/media-libary/releases) 下载最新版本。
+2. 选择适合的版本：
+   - **便携版 (Portable)**: `MediaLibrary-x.x.x-portable-x64.exe` - 无需安装，双击即用。
+   - **安装版 (Installer)**: `MediaLibrary-x.x.x-x64.exe` - 安装到系统。
 
-```bash
-# 使用 curl
-curl -fsSL https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
-
-# 或使用 wget
-wget -qO- https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
-```
-
-自定义安装目录：
-```bash
-INSTALL_DIR=/opt/media-library curl -fsSL https://raw.githubusercontent.com/xuyuanzhang1122/media-libary/main/remote-install.sh | bash
-```
-
-### 本地安装（已下载项目）
-
-```bash
-# 下载项目后执行
-chmod +x install.sh
-./install.sh
-```
-
-安装脚本支持两种模式：
-- **Docker 安装**（推荐）：自动构建镜像并运行
-- **本地安装**：自动安装 Node.js 和 ffmpeg 依赖
-
-### Docker 手动安装
+### 🐳 Docker 安装 (服务器/NAS)
 
 ```bash
 # 构建镜像
