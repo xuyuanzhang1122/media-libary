@@ -1,0 +1,27 @@
+[Unit]
+Description=Media Library Server (Go)
+After=network.target
+
+[Service]
+Type=simple
+User=media
+Group=media
+ExecStart=/opt/media-server/media-server
+WorkingDirectory=/opt/media-server
+
+# Required environment variables
+Environment=PORT=7588
+Environment=DATA_DIR=/opt/media-server/data
+Environment=CONTENT_ROOT=/vol1/media/contents
+Environment=NOVEL_ROOT=/vol1/media/novel
+
+# Optional: set API key here or via /api/config
+# Environment=GROK_API_KEY=your-key-here
+
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
