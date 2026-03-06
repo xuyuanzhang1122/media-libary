@@ -1,0 +1,29 @@
+# Git
+.git
+.gitignore
+
+# 数据目录（运行时挂载）
+backend/data
+backend/thumbnails
+contents
+novel
+
+# 开发文件
+*.log
+*.md
+.env
+.env.*
+*.command
+
+# macOS
+.DS_Store
+*.swp
+*.swo
+
+# Node modules（构建时重新安装）
+node_modules
+npm-debug.log
+
+# 编辑器
+.vscode
+.idea
